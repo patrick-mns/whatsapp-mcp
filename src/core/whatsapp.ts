@@ -108,11 +108,17 @@ export class WhatsAppClient extends EventEmitter {
       markOnlineOnConnect: false, // don't show "online" or stop phone notifications just because the daemon runs
       getMessage: async () => undefined,
     });
+    // A socket left from a previous start (reconnect, restart after pairing) is retired first, so its late
+    // events can't touch the new one.
+    const previous = this.sock;
     this.sock = sock;
+    previous?.end(undefined);
 
     sock.ev.on('creds.update', saveCreds);
 
     sock.ev.on('connection.update', async (u) => {
+      // Events from a retired socket arrive late (its "close" especially) and would clear the live one.
+      if (this.sock !== sock) return;
       if (u.qr) {
         if (this.pairingPhone && !state.creds.registered) {
           try {
@@ -246,8 +252,9 @@ export class WhatsAppClient extends EventEmitter {
   async stop(): Promise<void> {
     this.stopped = true;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-    this.sock?.end(undefined);
-    this.sock = null;
+    const sock = this.sock;
+    this.sock = null; // first, so the socket's own close event is ignored
+    sock?.end(undefined);
   }
 
   async sendText(to: string, text: string, quotedId?: string): Promise<SentMessage> {
