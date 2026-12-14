@@ -87,9 +87,19 @@ Se o daemon ainda não estiver pareado, o primeiro uso abre o painel automaticam
 | `search_messages` | Busca full‑text, ignorando acentos e maiúsculas |
 | `search_contacts` | Contatos por nome ou parte do número |
 | `send_message` | Envia texto (opcionalmente respondendo uma mensagem) — marcada como escrita |
+| `send_audio` | Envia um arquivo de áudio, por padrão como mensagem de voz — marcada como escrita |
 | `mark_read` | Marca uma conversa como lida — marcada como escrita |
 
 As ferramentas de escrita vêm anotadas como não somente-leitura, então o cliente pede confirmação antes de usá-las.
+
+### Áudio
+
+O `send_audio` não gera voz: ele envia um arquivo que já existe. Assim o agente usa a ferramenta de voz que você já tem (um MCP de text-to-speech, o `say` do macOS, uma gravação) e passa o caminho do arquivo.
+
+- Aceita mp3, m4a, aac, ogg, opus, wav, aiff, flac e webm, até 16 MB.
+- Com o [ffmpeg](https://ffmpeg.org) instalado (`brew install ffmpeg` no Mac, `winget install ffmpeg` no Windows), o áudio vira mensagem de voz, com a duração e a onda do áudio, e qualquer formato da lista funciona. Para usar um ffmpeg em outro lugar, defina `WHATSAPP_MCP_FFMPEG`.
+- Sem ffmpeg, `.ogg`/`.opus` saem como mensagem de voz e mp3/m4a/aac como arquivo de áudio; wav, aiff, flac e webm precisam do ffmpeg.
+- `as_voice: false` envia como arquivo de áudio em vez de mensagem de voz.
 
 ## CLI
 

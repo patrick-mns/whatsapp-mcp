@@ -372,7 +372,7 @@ ${config.replace(/^/gm, '  ')}
 
 Se precisar reiniciar para carregar o servidor, me avise. Depois chame whatsapp_status e me diga qual conta está conectada.
 
-Pode ler minhas conversas quando ajudar na tarefa. Só use send_message ou mark_read quando eu pedir, e confirme comigo destinatário e texto antes de enviar.`;
+Pode ler minhas conversas quando ajudar na tarefa. Só use send_message, send_audio ou mark_read quando eu pedir, e confirme comigo destinatário e conteúdo antes de enviar. Para mandar áudio, gere o arquivo com a ferramenta de voz que eu já uso e passe o caminho para send_audio.`;
 }
 
 /** Dark terminal card: what to do, and buttons to copy the prompt or the command. */

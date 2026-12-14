@@ -105,3 +105,58 @@ test('agente dispensado some da lista e volta ao usar uma ferramenta', async () 
   reg.remove(b.id);
   assert.deepEqual(reg.list().map((x) => x.id), [a.id]);
 });
+
+// ── Áudio ────────────────────────────────────────────────────────────────────────────────────────
+
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { findFfmpeg, prepareAudio } from '../src/core/audio.ts';
+
+const ffmpeg = findFfmpeg();
+
+test('áudio vira mensagem de voz em Ogg/Opus com duração e onda', { skip: !ffmpeg && 'sem ffmpeg' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wa-audio-test-'));
+  try {
+    const wav = join(dir, 'fala.wav');
+    // 3 s: tom fraco, depois forte, para a onda ter forma.
+    execFileSync(ffmpeg!, ['-nostdin', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-af', "volume='if(lt(t,1.5),0.1,1)':eval=frame", join(dir, 'fala.wav')], { stdio: 'ignore' });
+    const a = await prepareAudio(wav, true);
+    assert.equal(a.ptt, true);
+    assert.equal(a.mimetype, 'audio/ogg; codecs=opus');
+    assert.equal(a.buffer.subarray(0, 4).toString(), 'OggS');
+    assert.equal(a.seconds, 3);
+    assert.equal(a.waveform?.length, 64);
+    assert.ok(a.waveform![60]! > a.waveform![5]! * 3, 'a parte alta do áudio tem barras maiores');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('sem ffmpeg, mp3 sai como arquivo de áudio e wav é recusado com instrução', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wa-audio-test-'));
+  try {
+    const mp3 = join(dir, 'a.mp3');
+    writeFileSync(mp3, Buffer.from('ID3fake'));
+    const a = await prepareAudio(mp3, true, null);
+    assert.equal(a.ptt, false);
+    assert.equal(a.mimetype, 'audio/mpeg');
+    assert.match(a.note!, /ffmpeg/);
+
+    const opus = join(dir, 'a.opus');
+    writeFileSync(opus, Buffer.from('OggSfake'));
+    assert.equal((await prepareAudio(opus, true, null)).ptt, true);
+
+    const wav = join(dir, 'a.wav');
+    writeFileSync(wav, Buffer.from('RIFFfake'));
+    await assert.rejects(prepareAudio(wav, true, null), /ffmpeg/);
+    await assert.rejects(prepareAudio(join(dir, 'nao-existe.mp3'), true, null), /não encontrado/);
+    await assert.rejects(prepareAudio('relativo.mp3', true, null), /caminho completo/);
+    const txt = join(dir, 'a.txt');
+    writeFileSync(txt, 'x');
+    await assert.rejects(prepareAudio(txt, true, null), /não suportado/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { openSync } from 'node:fs';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { DATA_DIR, ensureDataDir } from '../core/config.js';
@@ -88,7 +89,7 @@ export async function runMcpServer(): Promise<void> {
         'content-type': 'application/json',
         ...(agentId ? { 'x-agent-id': agentId } : {}),
       },
-      body: JSON.stringify(args ?? {}),
+      body: JSON.stringify(name === 'send_audio' ? withAbsolutePath(args) : args ?? {}),
     });
     const data = (await res.json()) as { result?: unknown; error?: string };
     if (data.error) {
@@ -102,8 +103,9 @@ export async function runMcpServer(): Promise<void> {
     {
       instructions:
         'Acesso ao WhatsApp pessoal do usuário. Leia conversas à vontade quando for útil para a tarefa. ' +
-        'Envie mensagens (send_message) ou marque como lidas (mark_read) só quando o usuário pedir, ' +
-        'confirmando destinatário e texto antes. Horários vêm no fuso local do usuário.',
+        'Envie mensagens (send_message), áudios (send_audio) ou marque como lidas (mark_read) só quando o usuário pedir, ' +
+        'confirmando destinatário e conteúdo antes. Para áudio, gere o arquivo com a ferramenta de voz que o usuário tiver ' +
+        'e passe o caminho para send_audio. Horários vêm no fuso local do usuário.',
     },
   );
 
@@ -164,4 +166,16 @@ export async function ensureDaemon({ openOnPair = true } = {}): Promise<DaemonIn
     if (info) return info;
   }
   throw new Error(`o daemon não iniciou; veja ${join(DATA_DIR, 'daemon.log')}`);
+}
+
+/**
+ * The daemon runs elsewhere (other folder, maybe started by the desktop app), so a path the agent gives
+ * relative to its own folder, or with ~, is resolved here before it's sent over.
+ */
+function withAbsolutePath(args: unknown): unknown {
+  const a = (args ?? {}) as { path?: unknown };
+  if (typeof a.path !== 'string') return a;
+  const p = a.path.trim();
+  const expanded = p === '~' || p.startsWith('~/') || p.startsWith('~\\') ? join(homedir(), p.slice(1)) : p;
+  return { ...a, path: resolve(expanded) };
 }

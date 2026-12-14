@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isJidGroup, isLidUser, isPnUser } from 'baileys';
+import { prepareAudio } from './audio.js';
 import { toJid } from './parse.js';
 import type { Store, StoredChat, StoredMessage } from './store.js';
 import type { WhatsAppClient } from './whatsapp.js';
@@ -66,6 +67,21 @@ export const TOOLS = {
     shape: {
       to: z.string().describe('JID, número com DDI ou nome da conversa.'),
       text: z.string().min(1).max(4096),
+      reply_to: z.string().optional().describe('ID de uma mensagem dessa conversa para responder citando.'),
+    },
+    readOnly: false,
+  },
+  send_audio: {
+    title: 'Enviar áudio',
+    description:
+      'Envia um arquivo de áudio pelo WhatsApp do usuário, por padrão como mensagem de voz. Esta ferramenta não gera áudio: ' +
+      'crie o arquivo antes com a ferramenta de voz que o usuário tiver (text-to-speech, gravação etc.) e passe o caminho. ' +
+      'Aceita mp3, m4a, aac, ogg, opus, wav, aiff, flac e webm, até 16 MB. ' +
+      'Só envie quando o usuário pediu explicitamente, com o destinatário e o áudio (o texto falado ou o arquivo) confirmados.',
+    shape: {
+      to: z.string().describe('JID, número com DDI ou nome da conversa.'),
+      path: z.string().min(1).describe('Caminho do arquivo de áudio neste computador.'),
+      as_voice: z.boolean().default(true).describe('true: mensagem de voz (microfone, toca na conversa). false: arquivo de áudio.'),
       reply_to: z.string().optional().describe('ID de uma mensagem dessa conversa para responder citando.'),
     },
     readOnly: false,
@@ -150,6 +166,22 @@ export async function runTool(name: ToolName, rawArgs: unknown, { store, wa }: C
       const target = looksLikeAddress(to) ? to : resolveChat(store, to).jid;
       const sent = await wa.sendText(target, args.text as string, args.reply_to as string | undefined);
       return { sent: true, id: sent.id, chat: sent.chatJid, chat_name: store.displayName(sent.chatJid), at: iso(sent.timestamp) };
+    }
+    case 'send_audio': {
+      const to = args.to as string;
+      const target = looksLikeAddress(to) ? to : resolveChat(store, to).jid;
+      const audio = await prepareAudio(args.path as string, args.as_voice as boolean);
+      const sent = await wa.sendAudio(target, audio, args.reply_to as string | undefined);
+      return {
+        sent: true,
+        id: sent.id,
+        chat: sent.chatJid,
+        chat_name: store.displayName(sent.chatJid),
+        at: iso(sent.timestamp),
+        as_voice: audio.ptt,
+        seconds: audio.seconds,
+        note: audio.note,
+      };
     }
     case 'mark_read': {
       const chat = resolveChat(store, args.chat as string);

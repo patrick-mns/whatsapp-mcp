@@ -11,15 +11,23 @@ import makeWASocket, {
   makeCacheableSignalKeyStore,
   toNumber,
   useMultiFileAuthState,
+  type AnyMessageContent,
   type Chat,
   type Contact,
   type WAMessage,
   type WASocket,
 } from 'baileys';
 import { pino } from 'pino';
+import type { PreparedAudio } from './audio.js';
 import { AUTH_DIR, LOG_LEVEL, ensureDataDir } from './config.js';
 import { parseContent, parseEdit, toJid } from './parse.js';
 import type { Store } from './store.js';
+
+export interface SentMessage {
+  id: string;
+  chatJid: string;
+  timestamp: number;
+}
 
 export type ConnectionStatus =
   | 'starting'
@@ -242,7 +250,18 @@ export class WhatsAppClient extends EventEmitter {
     this.sock = null;
   }
 
-  async sendText(to: string, text: string, quotedId?: string): Promise<{ id: string; chatJid: string; timestamp: number }> {
+  async sendText(to: string, text: string, quotedId?: string): Promise<SentMessage> {
+    return this.send(to, { text }, quotedId);
+  }
+
+  /** Sends audio already prepared by prepareAudio (a voice note when ptt is set). */
+  async sendAudio(to: string, audio: PreparedAudio, quotedId?: string): Promise<SentMessage> {
+    // waveform isn't in Baileys' types, but it reads it from the content (and skips computing its own).
+    const content = { audio: audio.buffer, mimetype: audio.mimetype, ptt: audio.ptt, seconds: audio.seconds, waveform: audio.waveform } as AnyMessageContent;
+    return this.send(to, content, quotedId);
+  }
+
+  private async send(to: string, content: AnyMessageContent, quotedId?: string): Promise<SentMessage> {
     const sock = this.requireOpen();
     let jid = toJid(to);
     if (isPnUser(jid)) {
@@ -260,7 +279,7 @@ export class WhatsAppClient extends EventEmitter {
         message: { conversation: q.text ?? '' },
       };
     }
-    const sent = await sock.sendMessage(jid, { text }, quoted ? { quoted } : undefined);
+    const sent = await sock.sendMessage(jid, content, quoted ? { quoted } : undefined);
     if (!sent) throw new Error('O WhatsApp não confirmou o envio.');
     const saved = this.saveMessage(sent);
     if (saved) this.emit('message', saved);
