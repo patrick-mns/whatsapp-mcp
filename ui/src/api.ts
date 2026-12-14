@@ -21,7 +21,7 @@ export interface Status {
   history: { syncing: boolean; progress: number | null };
   stats: { chats: number; contacts: number; messages: number };
   agents: Agent[];
-  launch: { command: string; args: string[] };
+  launch: { command: string; args: string[]; env?: Record<string, string> };
 }
 
 /** Injected by the daemon into index.html. In `vite dev` there is no injection: pass ?token= (from ~/.whatsapp-mcp/daemon.json). */

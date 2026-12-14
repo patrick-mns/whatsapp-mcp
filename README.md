@@ -20,7 +20,26 @@ Conecta o Claude (e qualquer cliente MCP) ao seu WhatsApp pessoal: ler conversas
 
 Vários clientes (Claude Code, Claude Desktop, Cursor…) compartilham a mesma sessão do WhatsApp sem derrubar uns aos outros.
 
-## Instalação
+## App para Mac e Windows
+
+O app (Electron) traz o painel numa janela própria e um ícone na barra de menu ou na bandeja, sem precisar de Node instalado. Baixe o `.dmg` ou o `.exe` em Releases.
+
+- Fechar a janela deixa o app na bandeja; os agentes continuam funcionando mesmo depois de sair do app.
+- O executável do app também é o servidor MCP: com `ELECTRON_RUN_AS_NODE=1` ele roda `dist/index.js` como Node. O botão "prompt" do painel já monta o comando certo.
+- Os instaladores ainda não são assinados. No Mac, na primeira vez abra com clique direito → Abrir. No Windows, em "O Windows protegeu o computador", clique em Mais informações → Executar assim mesmo.
+
+Para gerar localmente:
+
+```bash
+npm run dist:mac    # release/*.dmg (arm64 e x64)
+npm run dist:win    # release/*.exe
+npm run app         # roda o app sem empacotar
+npm run icons       # regenera build/icon.png e assets/tray*.png
+```
+
+No GitHub, uma tag `v*` roda o workflow **Instaladores**, que gera os dois em máquinas Mac e Windows e cria um Release em rascunho.
+
+## Instalação pelo terminal
 
 Requer Node.js 22.13 ou mais novo.
 
@@ -109,6 +128,7 @@ src/
   core/      config, store (SQLite + FTS5), parse (mensagens → texto), whatsapp (Baileys), tools
   daemon/    servidor HTTP: API, SSE, presença de agentes, arquivos do painel
   mcp/       servidor MCP stdio, cliente do daemon
+  app/       processo principal do Electron (janela + bandeja)
   index.ts   CLI
 ui/          painel React (Vite) → dist/ui
 test/        testes do store, parser e ferramentas
@@ -116,6 +136,6 @@ test/        testes do store, parser e ferramentas
 
 ## Próximos passos
 
-- Empacotar daemon + painel como app (Electron ou Tauri) com ícone na barra de menu
+- Assinar os instaladores (Apple Developer ID + notarização; certificado no Windows)
 - Mídia: baixar e descrever imagens e transcrever áudios
 - Enviar arquivos e reações

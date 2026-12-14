@@ -8,3 +8,4 @@ auth/
 *.db
 *.db-wal
 *.db-shm
+release/

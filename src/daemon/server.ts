@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -10,6 +10,7 @@ import { DAEMON_FILE, DAEMON_PORT, DATA_DIR, DB_PATH, ensureDataDir } from '../c
 import { Store } from '../core/store.js';
 import { isToolName, runTool } from '../core/tools.js';
 import { WhatsAppClient } from '../core/whatsapp.js';
+import { APP_ROOT, IN_ELECTRON, nodeLaunch } from '../core/launch.js';
 import { AgentRegistry } from './agents.js';
 import { readDaemonInfo } from './info.js';
 
@@ -58,7 +59,7 @@ export async function runDaemon(opts: DaemonOptions = {}): Promise<void> {
     for (const res of sseClients) res.write(payload);
   };
   // How an MCP client should launch this server; shown in the UI so it can be copied.
-  const launch = { command: stableNodePath(), args: [...process.execArgv, process.argv[1]!] };
+  const launch = nodeLaunch();
   const statusPayload = () => ({ ...wa.status, stats: store.stats(), agents: agents.list(), launch });
   wa.on('status', () => broadcast('status', statusPayload()));
   agents.on('change', (list) => broadcast('agents', list));
@@ -182,7 +183,8 @@ export async function runDaemon(opts: DaemonOptions = {}): Promise<void> {
   wa.on('status', (s) => {
     if (opts.openOnPair && process.env.WHATSAPP_MCP_OPEN_UI !== '0' && !opened && s.status === 'waiting_qr') {
       opened = true;
-      openBrowser(`http://127.0.0.1:${port}`);
+      if (IN_ELECTRON) openApp();
+      else openBrowser(`http://127.0.0.1:${port}`);
     }
   });
 
@@ -200,20 +202,6 @@ export async function runDaemon(opts: DaemonOptions = {}): Promise<void> {
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
-}
-
-/**
- * process.execPath is the resolved binary, e.g. /opt/homebrew/Cellar/node/26.11.1_1/bin/node with Homebrew,
- * which disappears on the next upgrade. Prefer a stable symlink that points to the same binary.
- */
-function stableNodePath(): string {
-  const real = realpathSync(process.execPath);
-  for (const candidate of ['/opt/homebrew/bin/node', '/usr/local/bin/node', '/usr/bin/node']) {
-    try {
-      if (realpathSync(candidate) === real) return candidate;
-    } catch {}
-  }
-  return process.execPath;
 }
 
 function acquireLock(): boolean {
@@ -282,4 +270,12 @@ export function openBrowser(url: string): void {
   const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open';
   const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
   spawn(cmd, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
+}
+
+/** Opens the desktop app's window (a running instance just shows itself; see the single-instance lock). */
+function openApp(): void {
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  // The packaged app ignores APP_ROOT (it always runs its own resources); in dev it is the app to load.
+  spawn(process.execPath, [APP_ROOT], { stdio: 'ignore', detached: true, env }).on('error', () => {}).unref();
 }

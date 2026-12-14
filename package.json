@@ -2,9 +2,12 @@
   "name": "whatsapp-mcp",
   "version": "0.1.0",
   "description": "MCP server that connects Claude (and other MCP clients) to your personal WhatsApp via WhatsApp Web (Baileys).",
+  "author": "patrick-mns",
+  "homepage": "https://github.com/patrick-mns/whatsapp-mcp",
   "type": "module",
   "private": true,
   "license": "MIT",
+  "main": "dist/app/main.js",
   "bin": {
     "whatsapp-mcp": "dist/index.js"
   },
@@ -18,7 +21,12 @@
     "ui": "tsx src/index.ts ui",
     "dev:ui": "vite",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p ui/tsconfig.json",
-    "test": "tsx --test test/*.test.ts"
+    "test": "tsx --test test/*.test.ts",
+    "app": "npm run build && electron .",
+    "icons": "electron scripts/icons.mjs",
+    "dist": "npm run build && electron-builder",
+    "dist:mac": "npm run build && electron-builder --mac",
+    "dist:win": "npm run build && electron-builder --win"
   },
   "engines": {
     "node": ">=22.13.0"
@@ -37,6 +45,8 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -44,5 +54,56 @@
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "^8.4.2"
+  },
+  "build": {
+    "appId": "io.github.patrick-mns.whatsapp-mcp",
+    "productName": "WhatsApp MCP",
+    "copyright": "MIT",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "asar": false,
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "identity": "-",
+      "artifactName": "WhatsApp-MCP-${version}-mac-${arch}.${ext}",
+      "hardenedRuntime": false
+    },
+    "dmg": {
+      "title": "WhatsApp MCP"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "WhatsApp-MCP-${version}-windows-setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "WhatsApp MCP",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": null
   }
 }

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { DATA_DIR, ensureDataDir } from '../core/config.js';
+import { nodeLaunch } from '../core/launch.js';
 import { TOOLS, type ToolName } from '../core/tools.js';
 import { readDaemonInfo, type DaemonInfo } from '../daemon/info.js';
 
@@ -141,17 +142,19 @@ export async function runMcpServer(): Promise<void> {
 }
 
 /** Returns the running daemon, starting one in the background if none answers. */
-export async function ensureDaemon(): Promise<DaemonInfo> {
+export async function ensureDaemon({ openOnPair = true } = {}): Promise<DaemonInfo> {
   const existing = await readDaemonInfo();
   if (existing) return existing;
 
   ensureDataDir();
   const log = openSync(join(DATA_DIR, 'daemon.log'), 'a');
-  // Re-run this same CLI (keeping loaders such as tsx in execArgv) as a detached daemon.
-  const child = spawn(process.execPath, [...process.execArgv, process.argv[1]!, 'daemon', '--open-on-pair'], {
+  // Re-run this same CLI as a detached daemon (as Node, also from inside the Electron app).
+  const run = nodeLaunch('daemon', ...(openOnPair ? ['--open-on-pair'] : []));
+  const child = spawn(run.command, run.args, {
     detached: true,
     stdio: ['ignore', log, log],
-    env: process.env,
+    env: { ...process.env, ...run.env },
+    windowsHide: true,
   });
   child.unref();
 

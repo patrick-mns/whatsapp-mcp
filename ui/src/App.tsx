@@ -270,17 +270,23 @@ function AgentList({ agents, now }: { agents: Agent[]; now: number }) {
   );
 }
 
+/** `claude mcp add` command for this install, including env vars (the desktop app needs one). */
+function claudeCommand(launch: Status['launch']): string {
+  const env = Object.entries(launch.env ?? {}).map(([k, v]) => `-e ${k}=${shellQuote(v)} `).join('');
+  return `claude mcp add whatsapp --scope user ${env}-- ${[launch.command, ...launch.args].map(shellQuote).join(' ')}`;
+}
+
 /** Prompt the user pastes into any agent so it configures this MCP server by itself. */
 function agentPrompt(launch: Status['launch']): string {
-  const argv = [launch.command, ...launch.args];
-  const config = JSON.stringify({ mcpServers: { whatsapp: { command: launch.command, args: launch.args } } }, null, 2);
+  const env = launch.env && Object.keys(launch.env).length ? launch.env : undefined;
+  const config = JSON.stringify({ mcpServers: { whatsapp: { command: launch.command, args: launch.args, ...(env ? { env } : {}) } } }, null, 2);
   return `Configure o servidor MCP "whatsapp" para você ter acesso ao meu WhatsApp. Ele roda localmente via stdio:
 
   command: ${launch.command}
-  args: ${JSON.stringify(launch.args)}
+  args: ${JSON.stringify(launch.args)}${env ? `\n  env: ${JSON.stringify(env)}` : ''}
 
 Se você for o Claude Code, rode:
-  claude mcp add whatsapp --scope user -- ${argv.map(shellQuote).join(' ')}
+  ${claudeCommand(launch)}
 
 Em outro cliente (Claude Desktop, Cursor, Windsurf, VS Code), adicione à configuração de MCP:
 ${config.replace(/^/gm, '  ')}
@@ -293,7 +299,7 @@ Pode ler minhas conversas quando ajudar na tarefa. Só use send_message ou mark_
 /** Dark terminal card: what to do, and buttons to copy the prompt or the command. */
 function Terminal({ launch }: { launch: Status['launch'] }) {
   const prompt = agentPrompt(launch);
-  const command = `claude mcp add whatsapp --scope user -- ${[launch.command, ...launch.args].map(shellQuote).join(' ')}`;
+  const command = claudeCommand(launch);
   return (
     <div className="terminal">
       <div className="term-line"><span className="term-caret">›</span> conectar um agente</div>
