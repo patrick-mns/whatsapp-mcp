@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.log
+.env
+# WhatsApp session and message store (never commit these)
+.whatsapp-mcp/
+auth/
+*.db
+*.db-wal
+*.db-shm
