@@ -1,6 +1,7 @@
 import type { Agent } from './api';
 import { Bot } from './Bot';
 import { brandFor } from './brands';
+import { post } from './api';
 
 const W = 800;
 const PHONE_X = 112;
@@ -15,16 +16,16 @@ const ROW = 80;
  * Mesa de cabos: celular → mascote → agentes.
  * Um cabo pulsa quando o agente usou alguma ferramenta no último minuto.
  */
-export function Switchboard({ agents, now, account, phone }: { agents: Agent[]; now: number; account: string; phone: string }) {
+export function Switchboard({ agents, now, account, phone, down = false }: { agents: Agent[]; now: number; account: string; phone: string; down?: boolean }) {
   const rows = Math.max(agents.length, 1);
   const H = Math.max(270, rows * ROW + 90);
   const cy = H / 2;
   const top = cy - ((rows - 1) * ROW) / 2;
   const isActive = (a: Agent) => a.lastActivityAt != null && now - a.lastActivityAt < 60_000;
-  const anyActive = agents.some(isActive);
+  const anyActive = !down && agents.some(isActive);
 
   return (
-    <div className="board">
+    <div className={down ? 'board down' : 'board'} style={{ ['--ar' as string]: `${W} / ${H}` }}>
       <svg className="board-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Conexões: celular, ${agents.length} agente(s)`}>
         <defs>
           <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse">
@@ -34,7 +35,7 @@ export function Switchboard({ agents, now, account, phone }: { agents: Agent[]; 
         <rect width={W} height={H} fill="url(#dots)" />
 
         {/* cabos */}
-        <Cable d={`M${PHONE_X + NODE_R} ${cy} L${BOT_X - BOT_HALF} ${cy}`} active={anyActive} />
+        <Cable d={`M${PHONE_X + NODE_R} ${cy} L${BOT_X - BOT_HALF} ${cy}`} active={anyActive} broken={down} />
         {agents.length === 0 ? (
           <Cable d={curve(BOT_X + BOT_HALF, cy, AGENT_X - NODE_R, cy)} ghost />
         ) : (
@@ -64,7 +65,7 @@ export function Switchboard({ agents, now, account, phone }: { agents: Agent[]; 
       </svg>
 
       <div className="board-bot" style={{ left: `${(BOT_X / W) * 100}%`, top: `${(cy / H) * 100}%`, width: `${(BOT_SIZE / W) * 100}%` }}>
-        <Bot mood={anyActive ? 'busy' : 'happy'} size={BOT_SIZE} />
+        <Bot mood={down ? 'thinking' : anyActive ? 'busy' : 'happy'} size={BOT_SIZE} />
       </div>
     </div>
   );
@@ -86,13 +87,27 @@ function AgentNode({ agent, y, active, now }: { agent: Agent; y: number; active:
       <text x={NODE_R + 18} y="16" className="b-sub">
         {agent.lastTool && agent.lastActivityAt ? `${truncate(agent.lastTool, 16)} · ${ago(agent.lastActivityAt, now)}` : 'ainda sem chamadas'}
       </text>
+      {/* × no canto da bolinha, visível no hover */}
+      <g
+        className="node-dismiss"
+        transform={`translate(${NODE_R * 0.74} ${-NODE_R * 0.74})`}
+        role="button"
+        tabIndex={0}
+        aria-label={`Tirar ${brand.title} da lista`}
+        onClick={() => post(`/agents/${agent.id}/dismiss`).catch(() => {})}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') post(`/agents/${agent.id}/dismiss`).catch(() => {}); }}
+      >
+        <title>{`Tirar ${brand.title} da lista (volta se usar o WhatsApp de novo)`}</title>
+        <rect x="-10" y="-10" width="20" height="20" rx="6" />
+        <path d="M-3.5 -3.5 L3.5 3.5 M3.5 -3.5 L-3.5 3.5" />
+      </g>
     </g>
   );
 }
 
-function Cable({ d, active, ghost }: { d: string; active?: boolean; ghost?: boolean }) {
+function Cable({ d, active, ghost, broken }: { d: string; active?: boolean; ghost?: boolean; broken?: boolean }) {
   return (
-    <g className={`cable${active ? ' on' : ''}${ghost ? ' ghost' : ''}`}>
+    <g className={`cable${active ? ' on' : ''}${ghost ? ' ghost' : ''}${broken ? ' broken' : ''}`}>
       <path d={d} className="cable-line" />
       {active && <path d={d} className="cable-pulse" />}
     </g>

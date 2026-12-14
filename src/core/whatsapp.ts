@@ -35,6 +35,8 @@ export interface StatusSnapshot {
   qr: string | null;
   pairingCode: string | null;
   me: { jid: string; name: string | null } | null;
+  /** Saved credentials exist: the account is paired even while the socket is (re)connecting. */
+  paired: boolean;
   lastError: string | null;
   history: { syncing: boolean; progress: number | null };
 }
@@ -50,6 +52,7 @@ export class WhatsAppClient extends EventEmitter {
     qr: null,
     pairingCode: null,
     me: null,
+    paired: false,
     lastError: null,
     history: { syncing: false, progress: null },
   };
@@ -76,6 +79,13 @@ export class WhatsAppClient extends EventEmitter {
     this.stopped = false;
     ensureDataDir();
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+    // Known before the socket opens, so the UI can keep the dashboard during (re)connects.
+    if (state.creds.registered && state.creds.me?.id) {
+      const jid = jidNormalizedUser(state.creds.me.id);
+      this.setStatus({ paired: true, me: this.snapshot.me ?? { jid, name: state.creds.me.name ?? null } });
+    } else {
+      this.setStatus({ paired: false });
+    }
     // WhatsApp rejects stale client versions, so ask for the current web version (fall back to Baileys' default).
     const { version } = await fetchLatestWaWebVersion().catch(() => ({ version: undefined }));
 
@@ -116,6 +126,7 @@ export class WhatsAppClient extends EventEmitter {
         const meJid = sock.user?.id ? jidNormalizedUser(sock.user.id) : null;
         this.setStatus({
           status: 'open',
+          paired: true,
           qr: null,
           pairingCode: null,
           lastError: null,
@@ -130,7 +141,7 @@ export class WhatsAppClient extends EventEmitter {
         if (code === DisconnectReason.loggedOut) {
           // Credentials are dead: wipe them so the next start shows a fresh QR.
           await rm(AUTH_DIR, { recursive: true, force: true });
-          this.setStatus({ status: 'logged_out', qr: null, me: null, lastError: message });
+          this.setStatus({ status: 'logged_out', qr: null, me: null, paired: false, lastError: message });
           this.scheduleReconnect(500); // restart into QR mode
         } else if (code === DisconnectReason.connectionReplaced) {
           this.setStatus({ status: 'replaced', lastError: 'Outra sessão abriu com as mesmas credenciais. Reconecte pela UI quando quiser.' });
@@ -220,7 +231,7 @@ export class WhatsAppClient extends EventEmitter {
     }
     await this.stop();
     await rm(AUTH_DIR, { recursive: true, force: true });
-    this.setStatus({ status: 'logged_out', me: null, qr: null, pairingCode: null });
+    this.setStatus({ status: 'logged_out', me: null, paired: false, qr: null, pairingCode: null });
     await this.start();
   }
 

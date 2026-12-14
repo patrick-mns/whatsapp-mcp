@@ -1,41 +1,55 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
-import { post, useNow, useStatus, type Agent, type Status } from './api';
+import { post, useNow, useStatus, type Status } from './api';
 import { Bot, type Mood } from './Bot';
-import { LocalSketch, PlugSketch, SketchDefs } from './Sketches';
+import { LocalSketch, SketchDefs } from './Sketches';
 import { Switchboard } from './Switchboard';
-import { brandFor } from './brands';
+import { ThemeToggle } from './theme';
+
+/** How the connection to WhatsApp is doing, for a paired account. */
+type Link = 'open' | 'reconnecting' | 'offline';
+
+/** Preview of the reconnecting styles (?v=a|b|c); B is the default. */
+type Variant = 'a' | 'b' | 'c';
+const VARIANT = ((new URLSearchParams(location.search).get('v') ?? 'b') as Variant);
 
 export function App() {
   const { status, offline } = useStatus();
+  const paired = Boolean(status && (status.paired || status.status === 'open'));
+  // A paired account keeps its dashboard while the socket reconnects or the daemon restarts.
+  const dashboard = status && paired && status.status !== 'replaced' && status.status !== 'logged_out' && status.status !== 'waiting_qr';
+  const link: Link = offline ? 'offline' : status?.status === 'open' ? 'open' : 'reconnecting';
+  const screen = dashboard ? 'dashboard' : offline ? 'offline' : (status?.status ?? 'loading');
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [screen]);
 
   return (
-    <div className="page">
+    <div className={dashboard ? 'page fit' : 'page'}>
       <SketchDefs />
       <header className="bar">
         <span className="wordmark">
           <Bot size={28} mood={offline ? 'sleep' : 'idle'} className="mini" />
           whatsapp-mcp
         </span>
-        {status && <StatusText status={status} offline={offline} />}
+        <span className="bar-right">
+          {status && <StatusText status={status} offline={offline} />}
+          <ThemeToggle />
+        </span>
       </header>
 
-      {offline ? (
+      {dashboard ? (
+        <Connected status={status} link={link} variant={VARIANT} />
+      ) : offline ? (
         <Notice title="Daemon parado." mood="sleep">
           Rode <code>whatsapp-mcp ui</code> no terminal para iniciar.
         </Notice>
-      ) : !status ? (
-        <Notice title="Carregando…" mood="thinking" />
-      ) : status.status === 'open' ? (
-        <Connected status={status} />
-      ) : status.status === 'replaced' ? (
+      ) : !status ? null : status.status === 'replaced' ? (
         <Replaced />
       ) : status.status === 'waiting_qr' ? (
         <Pairing status={status} />
       ) : (
-        <Notice title={status.status === 'reconnecting' ? 'Reconectando…' : 'Conectando…'} mood="thinking">
-          {status.lastError && <span className="muted">{status.lastError}</span>}
-        </Notice>
+        <Notice title="Conectando…" mood="thinking" />
       )}
     </div>
   );
@@ -43,19 +57,55 @@ export function App() {
 
 function StatusText({ status, offline }: { status: Status; offline: boolean }) {
   const [label, tone] = offline
-    ? ['daemon offline', 'bad']
+    ? ['serviço parado', 'bad']
     : status.status === 'open'
       ? ['conectado', 'ok']
       : status.status === 'waiting_qr'
         ? ['aguardando pareamento', 'idle']
         : status.status === 'replaced'
           ? ['sessão substituída', 'bad']
-          : ['conectando', 'idle'];
+          : status.paired
+            ? ['reconectando', 'warn']
+            : ['conectando', 'idle'];
   return (
     <span className={`state ${tone}`}>
       <i aria-hidden />
       {label}
     </span>
+  );
+}
+
+const LINK_TEXT: Record<Exclude<Link, 'open'>, { title: string; body: string }> = {
+  reconnecting: {
+    title: 'Reconectando ao WhatsApp…',
+    body: 'A conexão caiu, o que é normal depois que o computador dorme. Volta sozinha em alguns segundos; nada se perde.',
+  },
+  offline: {
+    title: 'O serviço parou.',
+    body: 'O app religa sozinho em alguns segundos. Pelo terminal, rode whatsapp-mcp ui.',
+  },
+};
+
+/** Banner (B) or floating toast (C) shown over the dashboard while the link is down. Variant A shows only the header pill. */
+function LinkNotice({ link, variant }: { link: Link; variant: Variant }) {
+  if (link === 'open' || variant === 'a') return null;
+  const t = LINK_TEXT[link];
+  if (variant === 'c') {
+    return (
+      <div className="link-toast" role="status">
+        <span className={`spinner ${link}`} aria-hidden />
+        {t.title}
+      </div>
+    );
+  }
+  return (
+    <section className="card wide link-banner" role="status">
+      <Bot mood={link === 'offline' ? 'sleep' : 'thinking'} size={64} className="mini" />
+      <div>
+        <strong>{t.title}</strong>
+        <p>{t.body}</p>
+      </div>
+    </section>
   );
 }
 
@@ -176,16 +226,19 @@ function Replaced() {
 
 /* ───────────── Conectado ───────────── */
 
-function Connected({ status }: { status: Status }) {
+function Connected({ status, link, variant }: { status: Status; link: Link; variant: Variant }) {
   const now = useNow();
+  const down = link !== 'open';
   const phone = status.me?.jid.split('@')[0];
   const fmt = (n: number) => n.toLocaleString('pt-BR');
   const n = status.agents.length;
   const name = firstName(status.me?.name);
 
+  // Everything fits in one window: a short hero row, then the account and the live board fill the rest.
   return (
-    <div className="bento">
-      <section className="card wide split">
+    <div className={`dash${down ? ` link-down v-${variant}` : ''}`}>
+      <LinkNotice link={link} variant={variant} />
+      <section className="card split hero">
         <div className="card-text">
           <h1>Você pede.<br />Ele abre o WhatsApp.</h1>
           <p className="lead">
@@ -196,77 +249,47 @@ function Connected({ status }: { status: Status }) {
         <Terminal launch={status.launch} />
       </section>
 
-      <section className="card account-card">
-        <h2>{name ? `Oi, ${name}.` : 'Conectado.'}</h2>
-        <p>
-          <span className="mono">{phone ? formatPhone(phone) : ''}</span>
-          <br />
-          {status.history.syncing
-            ? `Sincronizando histórico${status.history.progress != null ? ` (${status.history.progress}%)` : '…'}`
-            : `${fmt(status.stats.chats)} conversas e ${fmt(status.stats.messages)} mensagens.`}
-        </p>
-        <div className="card-art bot-art">
-          <Bot mood="happy" size={170} wave />
-        </div>
-        <div className="card-foot">
-          <span className="muted small">Pode me cutucar.</span>
-          <LogoutButton />
-        </div>
-      </section>
+      <div className="dash-row">
+        <section className="card account-card">
+          <h2>{name ? `Oi, ${name}.` : 'Conectado.'}</h2>
+          <p>
+            <span className="mono">{phone ? formatPhone(phone) : ''}</span>
+            <br />
+            {down
+              ? `${fmt(status.stats.chats)} conversas guardadas.`
+              : status.history.syncing
+                ? `Sincronizando histórico${status.history.progress != null ? ` (${status.history.progress}%)` : '…'}`
+                : `${fmt(status.stats.chats)} conversas e ${fmt(status.stats.messages)} mensagens.`}
+          </p>
+          <div className="card-art bot-art">
+            <Bot mood={link === 'offline' ? 'sleep' : down ? 'thinking' : 'happy'} size={150} wave={!down} />
+          </div>
+          <p className="muted small local-note">Tudo fica em <code>~/.whatsapp-mcp</code>, neste computador.</p>
+          <div className="card-foot">
+            <span className="muted small">Pode me cutucar.</span>
+            <LogoutButton account={status.me?.name ?? (phone ? formatPhone(phone) : 'Sua conta')} />
+          </div>
+        </section>
 
-      <section className="card">
-        <h2>{n === 0 ? 'Nenhum agente ainda.' : n === 1 ? '1 agente ligado.' : `${n} agentes ligados.`}</h2>
-        {n === 0 ? (
-          <>
-            <p>Copie o prompt acima e cole no seu agente. Ele aparece aqui assim que se conectar.</p>
-            <PlugSketch />
-          </>
-        ) : (
-          <AgentList agents={status.agents} now={now} />
-        )}
-      </section>
-
-      <section className="card">
-        <h2>Fica tudo aqui.</h2>
-        <p>As mensagens ficam em <code>~/.whatsapp-mcp</code>, neste computador. Nada vai para a nuvem.</p>
-        <LocalSketch />
-      </section>
-
-      <section className="card wide board-card">
-        <div className="board-head">
-          <h2>Conexões ao vivo.</h2>
-          <p className="muted small">O cabo pulsa quando um agente está usando o WhatsApp.</p>
-        </div>
-        <Switchboard
-          agents={status.agents}
-          now={now}
-          account={status.me?.name ?? 'Seu WhatsApp'}
-          phone={phone ? formatPhone(phone) : ''}
-        />
-      </section>
+        <section className="card board-card">
+          <div className="board-head">
+            <h2>{n === 0 ? 'Nenhum agente ainda.' : n === 1 ? '1 agente ligado.' : `${n} agentes ligados.`}</h2>
+            <p className="muted small">
+              {n === 0 ? 'Copie o prompt e cole no seu agente; ele aparece aqui.' : 'O cabo pulsa quando um agente usa o WhatsApp.'}
+            </p>
+          </div>
+          <div className="board-fit">
+            <Switchboard
+              agents={status.agents}
+              now={now}
+              account={status.me?.name ?? 'Seu WhatsApp'}
+              phone={phone ? formatPhone(phone) : ''}
+              down={down}
+            />
+          </div>
+        </section>
+      </div>
     </div>
-  );
-}
-
-function AgentList({ agents, now }: { agents: Agent[]; now: number }) {
-  return (
-    <ul className="agent-list">
-      {agents.map((a) => {
-        const active = a.lastActivityAt != null && now - a.lastActivityAt < 60_000;
-        return (
-          <li key={a.id} className={active ? 'on' : ''}>
-            <span className="led" aria-label={active ? 'ativo agora' : 'ocioso'} />
-            <div className="agent-main">
-              <strong>{prettyName(a.name)}</strong>
-              <span className="muted small">
-                {a.lastActivityAt ? <><span className="mono">{a.lastTool}</span> · {ago(a.lastActivityAt, now)}</> : 'ainda sem chamadas'}
-              </span>
-            </div>
-            <span className="calls mono" title="chamadas">{a.toolCalls}</span>
-          </li>
-        );
-      })}
-    </ul>
   );
 }
 
@@ -299,17 +322,14 @@ Pode ler minhas conversas quando ajudar na tarefa. Só use send_message ou mark_
 /** Dark terminal card: what to do, and buttons to copy the prompt or the command. */
 function Terminal({ launch }: { launch: Status['launch'] }) {
   const prompt = agentPrompt(launch);
-  const command = claudeCommand(launch);
   return (
     <div className="terminal">
       <div className="term-line"><span className="term-caret">›</span> conectar um agente</div>
       <div className="term-out">Copie o prompt e cole no seu agente: Claude Code, Cursor, Claude Desktop ou outro.</div>
       <div className="term-out">Ele se configura sozinho e chama <span className="term-hl">whatsapp_status</span> para confirmar.</div>
       <hr />
-      <div className="term-q">O que você quer copiar?</div>
       <div className="term-actions">
-        <CopyChip text={prompt} label="prompt" primary />
-        <CopyChip text={command} label="comando do claude code" />
+        <CopyChip text={prompt} label="copiar prompt" primary />
       </div>
     </div>
   );
@@ -340,36 +360,63 @@ function CopyChip({ text, label, primary }: { text: string; label: string; prima
   );
 }
 
-function LogoutButton() {
-  const [confirming, setConfirming] = useState(false);
-  if (!confirming) return <button className="text-btn" onClick={() => setConfirming(true)}>Desconectar</button>;
+/** "Desconectar" opens a confirmation modal; unpairing is not something to do by accident. */
+function LogoutButton({ account }: { account: string }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const open = () => {
+    setError(null);
+    dialog.current?.showModal();
+  };
+  const close = () => dialog.current?.close();
+  const confirm = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await post('/logout');
+      close();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <span className="confirm">
-      <span className="small">Desparear?</span>
-      <button className="btn danger" onClick={() => post('/logout')}>Sim</button>
-      <button className="text-btn" onClick={() => setConfirming(false)}>Não</button>
-    </span>
+    <>
+      <button className="btn small-btn" onClick={open}>Desconectar</button>
+      <dialog
+        ref={dialog}
+        className="modal"
+        aria-labelledby="logout-title"
+        // Clicking the backdrop (the dialog element itself, outside the panel) closes it.
+        onClick={(e) => { if (e.target === e.currentTarget && !busy) close(); }}
+        onCancel={(e) => { if (busy) e.preventDefault(); }}
+      >
+        <div className="modal-panel">
+          <Bot mood="worried" size={96} className="mini" />
+          <h2 id="logout-title">Desconectar o WhatsApp?</h2>
+          <p>
+            <b>{account}</b> deixa de estar pareado com este computador e os agentes perdem o acesso às suas conversas.
+          </p>
+          <p className="muted small">As mensagens já guardadas continuam aqui. Para voltar, é só escanear o QR code de novo.</p>
+          {error && <p className="error">{error}</p>}
+          <div className="modal-actions">
+            <button className="btn" onClick={close} disabled={busy} autoFocus>Cancelar</button>
+            <button className="btn danger" onClick={confirm} disabled={busy}>{busy ? 'Desconectando…' : 'Desconectar'}</button>
+          </div>
+        </div>
+      </dialog>
+    </>
   );
 }
 
 /* ───────────── helpers ───────────── */
 
-function prettyName(name: string): string {
-  return brandFor(name).title;
-}
-
 function firstName(name: string | null | undefined): string | null {
   return name?.trim().split(/\s+/)[0] || null;
-}
-
-function ago(ts: number, now: number): string {
-  const s = Math.max(0, Math.round((now - ts) / 1000));
-  if (s < 45) return 'agora';
-  const m = Math.round(s / 60);
-  if (m < 60) return `há ${m} min`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `há ${h} h`;
-  return `há ${Math.round(h / 24)} d`;
 }
 
 function formatPhone(digits: string): string {

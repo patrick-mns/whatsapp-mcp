@@ -17,6 +17,8 @@ export interface Status {
   qr: string | null;
   pairingCode: string | null;
   me: { jid: string; name: string | null } | null;
+  /** Saved credentials exist (older daemons don't send it). */
+  paired?: boolean;
   lastError: string | null;
   history: { syncing: boolean; progress: number | null };
   stats: { chats: number; contacts: number; messages: number };
@@ -42,16 +44,40 @@ export async function post(path: string, body?: unknown): Promise<void> {
   }
 }
 
-/** Live daemon state over SSE. `null` until the first event; `offline` when the daemon can't be reached. */
+const CACHE_KEY = 'wa-last-status';
+
+/** Last known state of a paired account, so the dashboard shows at once instead of a loading screen. */
+function cachedStatus(): Status | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(CACHE_KEY) ?? 'null') as Status | null;
+    return s?.paired ? { ...s, status: 'starting', agents: [] } : null;
+  } catch {
+    return null;
+  }
+}
+
+function remember(s: Status): void {
+  try {
+    if (s.paired || s.status === 'open') localStorage.setItem(CACHE_KEY, JSON.stringify({ ...s, paired: true, qr: null, pairingCode: null }));
+    else if (s.status === 'waiting_qr' || s.status === 'logged_out') localStorage.removeItem(CACHE_KEY);
+  } catch {}
+}
+
+/**
+ * Live daemon state over SSE. Starts from the cached state of a paired account (or `null`);
+ * `offline` when the daemon can't be reached.
+ */
 export function useStatus(): { status: Status | null; offline: boolean } {
-  const [status, setStatus] = useState<Status | null>(null);
+  const [status, setStatus] = useState<Status | null>(cachedStatus);
   const [offline, setOffline] = useState(false);
 
   useEffect(() => {
     const es = new EventSource(`./api/events?token=${encodeURIComponent(token)}`);
     es.addEventListener('status', (e) => {
       setOffline(false);
-      setStatus(JSON.parse((e as MessageEvent).data));
+      const s = JSON.parse((e as MessageEvent).data) as Status;
+      remember(s);
+      setStatus(s);
     });
     es.addEventListener('agents', (e) => {
       const agents = JSON.parse((e as MessageEvent).data) as Agent[];

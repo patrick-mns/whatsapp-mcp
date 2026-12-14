@@ -119,6 +119,11 @@ export async function runDaemon(opts: DaemonOptions = {}): Promise<void> {
       return;
     }
 
+    const dismiss = path.match(/^\/agents\/([\w-]+)\/dismiss$/)?.[1];
+    if (req.method === 'POST' && dismiss) {
+      return agents.dismiss(dismiss) ? json(res, 200, { ok: true }) : json(res, 404, { error: 'agente não encontrado' });
+    }
+
     if (req.method === 'POST' && path === '/pairing-code') {
       const { phone } = (await body(req)) as { phone?: string };
       if (!phone || phone.replace(/\D/g, '').length < 10) return json(res, 400, { error: 'Informe o número com DDI e DDD, ex.: 5511999999999.' });

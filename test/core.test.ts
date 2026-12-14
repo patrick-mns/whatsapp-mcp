@@ -90,3 +90,18 @@ test('search_contacts finds by name and by phone digits', async () => {
   const byPhone = (await runTool('search_contacts', { query: '1111-2222' }, { store, wa: fakeWa })) as { contacts: { name: string }[] };
   assert.deepEqual(byPhone.contacts.map((c) => c.name), ['Ana Souza']);
 });
+
+test('agente dispensado some da lista e volta ao usar uma ferramenta', async () => {
+  const { AgentRegistry } = await import('../src/daemon/agents.ts');
+  const reg = new AgentRegistry();
+  const a = reg.add('claude-code', '1.0');
+  const b = reg.add('cursor', null);
+  assert.equal(reg.dismiss(a.id), true);
+  assert.deepEqual(reg.list().map((x) => x.id), [b.id]);
+  reg.touch(a.id, 'list_chats');
+  assert.deepEqual(reg.list().map((x) => x.id), [a.id, b.id]);
+  assert.equal(reg.dismiss('nao-existe'), false);
+  reg.dismiss(b.id);
+  reg.remove(b.id);
+  assert.deepEqual(reg.list().map((x) => x.id), [a.id]);
+});
