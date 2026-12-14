@@ -9,3 +9,4 @@ auth/
 *.db-wal
 *.db-shm
 release/
+.DS_Store
