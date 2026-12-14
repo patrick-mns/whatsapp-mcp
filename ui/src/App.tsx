@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
-import { post, useNow, useStatus, type Status } from './api';
+import { post, useNow, useStatus, type Agent, type Status } from './api';
 import { Bot, type Mood } from './Bot';
 import { LocalSketch, SketchDefs } from './Sketches';
 import { Switchboard } from './Switchboard';
+import { brandFor } from './brands';
 import { ThemeToggle } from './theme';
 
 /** How the connection to WhatsApp is doing, for a paired account. */
@@ -233,6 +234,7 @@ function Connected({ status, link, variant }: { status: Status; link: Link; vari
   const fmt = (n: number) => n.toLocaleString('pt-BR');
   const n = status.agents.length;
   const name = firstName(status.me?.name);
+  const [dismissing, setDismissing] = useState<Agent | null>(null);
 
   // Everything fits in one window: a short hero row, then the account and the live board fill the rest.
   return (
@@ -285,11 +287,65 @@ function Connected({ status, link, variant }: { status: Status; link: Link; vari
               account={status.me?.name ?? 'Seu WhatsApp'}
               phone={phone ? formatPhone(phone) : ''}
               down={down}
+              onDismiss={setDismissing}
             />
           </div>
         </section>
       </div>
+      <DismissDialog agent={dismissing} onClose={() => setDismissing(null)} />
     </div>
+  );
+}
+
+/** Confirms hiding an agent from the panel. It doesn't disconnect it: the agent's own app keeps running. */
+function DismissDialog({ agent, onClose }: { agent: Agent | null; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (agent) {
+      setError(null);
+      if (!dialog.current?.open) dialog.current?.showModal();
+    } else dialog.current?.close();
+  }, [agent]);
+
+  const confirm = async () => {
+    if (!agent) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await post(`/agents/${agent.id}/dismiss`);
+      onClose();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg === 'HTTP 404' ? 'O serviço em execução é de uma versão antiga e não sabe remover agentes. Reinicie o app.' : msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const name = agent ? brandFor(agent.name).title : '';
+  return (
+    <dialog
+      ref={dialog}
+      className="modal"
+      aria-labelledby="dismiss-title"
+      onClose={onClose}
+      onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
+      onCancel={(e) => { if (busy) e.preventDefault(); }}
+    >
+      <div className="modal-panel">
+        <h2 id="dismiss-title">Tirar {name} da lista?</h2>
+        <p>Serve para limpar sessões antigas que ficaram abertas. O {name} continua com acesso ao WhatsApp.</p>
+        <p className="muted small">Se ele voltar a usar o WhatsApp, reaparece aqui sozinho. Para cortar o acesso de vez, remova o servidor "whatsapp" nas configurações de MCP do {name}.</p>
+        {error && <p className="error">{error}</p>}
+        <div className="modal-actions">
+          <button className="btn" onClick={onClose} disabled={busy} autoFocus>Cancelar</button>
+          <button className="btn solid" onClick={confirm} disabled={busy}>{busy ? 'Removendo…' : 'Tirar da lista'}</button>
+        </div>
+      </div>
+    </dialog>
   );
 }
 

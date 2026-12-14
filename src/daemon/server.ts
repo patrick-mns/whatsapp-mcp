@@ -186,7 +186,8 @@ export async function runDaemon(opts: DaemonOptions = {}): Promise<void> {
 
   let opened = false;
   wa.on('status', (s) => {
-    if (opts.openOnPair && process.env.WHATSAPP_MCP_OPEN_UI !== '0' && !opened && s.status === 'waiting_qr') {
+    // Open the panel only if nobody has it open already (e.g. the desktop app window).
+    if (opts.openOnPair && process.env.WHATSAPP_MCP_OPEN_UI !== '0' && !opened && s.status === 'waiting_qr' && sseClients.size === 0) {
       opened = true;
       if (IN_ELECTRON) openApp();
       else openBrowser(`http://127.0.0.1:${port}`);

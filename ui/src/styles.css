@@ -107,6 +107,15 @@ code { background: var(--field); padding: 2px 6px; border-radius: 6px; color: va
 .state.warn i { background: var(--amber); animation: warn-pulse 1.2s ease-in-out infinite; }
 @keyframes warn-pulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 25%, transparent); } }
 
+/* App de Mac sem barra de título: o topo arrasta a janela e abre espaço para os botões da janela. */
+.shell-mac .bar {
+  -webkit-app-region: drag; user-select: none;
+  padding-top: 20px;
+  /* os botões ocupam até ~86px da borda; a página é centralizada com no máximo 1120px */
+  padding-left: max(6px, calc(92px - (100vw - min(100vw, 1120px)) / 2 - 24px));
+}
+.shell-mac .bar button, .shell-mac .bar a, .shell-mac .bar .state { -webkit-app-region: no-drag; }
+
 /* ───────────── Grid de cards ───────────── */
 .bento { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .card {

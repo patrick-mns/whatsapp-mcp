@@ -10,6 +10,8 @@ import { applySavedTheme } from './theme';
 import './styles.css';
 
 applySavedTheme();
+// Inside the macOS app the window has no title bar: the panel's top bar takes its place.
+if (new URLSearchParams(location.search).get('shell') === 'mac') document.documentElement.classList.add('shell-mac');
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

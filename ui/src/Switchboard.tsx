@@ -1,7 +1,6 @@
 import type { Agent } from './api';
 import { Bot } from './Bot';
 import { brandFor } from './brands';
-import { post } from './api';
 
 const W = 800;
 const PHONE_X = 112;
@@ -16,7 +15,7 @@ const ROW = 80;
  * Mesa de cabos: celular → mascote → agentes.
  * Um cabo pulsa quando o agente usou alguma ferramenta no último minuto.
  */
-export function Switchboard({ agents, now, account, phone, down = false }: { agents: Agent[]; now: number; account: string; phone: string; down?: boolean }) {
+export function Switchboard({ agents, now, account, phone, down = false, onDismiss }: { agents: Agent[]; now: number; account: string; phone: string; down?: boolean; onDismiss?: (agent: Agent) => void }) {
   const rows = Math.max(agents.length, 1);
   const H = Math.max(270, rows * ROW + 90);
   const cy = H / 2;
@@ -60,7 +59,7 @@ export function Switchboard({ agents, now, account, phone, down = false }: { age
             <text x={NODE_R + 18} y="16" className="b-sub">aparece aqui ao conectar</text>
           </g>
         ) : (
-          agents.map((a, i) => <AgentNode key={a.id} agent={a} y={top + i * ROW} active={isActive(a)} now={now} />)
+          agents.map((a, i) => <AgentNode key={a.id} agent={a} y={top + i * ROW} active={isActive(a)} now={now} onDismiss={onDismiss} />)
         )}
       </svg>
 
@@ -71,7 +70,7 @@ export function Switchboard({ agents, now, account, phone, down = false }: { age
   );
 }
 
-function AgentNode({ agent, y, active, now }: { agent: Agent; y: number; active: boolean; now: number }) {
+function AgentNode({ agent, y, active, now, onDismiss }: { agent: Agent; y: number; active: boolean; now: number; onDismiss?: (agent: Agent) => void }) {
   const brand = brandFor(agent.name);
   const s = 1.05; // escala do logo 24×24
   return (
@@ -88,19 +87,19 @@ function AgentNode({ agent, y, active, now }: { agent: Agent; y: number; active:
         {agent.lastTool && agent.lastActivityAt ? `${truncate(agent.lastTool, 16)} · ${ago(agent.lastActivityAt, now)}` : 'ainda sem chamadas'}
       </text>
       {/* × no canto da bolinha, visível no hover */}
-      <g
+      {onDismiss && <g
         className="node-dismiss"
         transform={`translate(${NODE_R * 0.74} ${-NODE_R * 0.74})`}
         role="button"
         tabIndex={0}
         aria-label={`Tirar ${brand.title} da lista`}
-        onClick={() => post(`/agents/${agent.id}/dismiss`).catch(() => {})}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') post(`/agents/${agent.id}/dismiss`).catch(() => {}); }}
+        onClick={() => onDismiss(agent)}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onDismiss(agent); }}
       >
         <title>{`Tirar ${brand.title} da lista (volta se usar o WhatsApp de novo)`}</title>
         <rect x="-10" y="-10" width="20" height="20" rx="6" />
         <path d="M-3.5 -3.5 L3.5 3.5 M3.5 -3.5 L-3.5 3.5" />
-      </g>
+      </g>}
     </g>
   );
 }

@@ -6,7 +6,7 @@
  */
 import { app, BrowserWindow, Menu, nativeImage, nativeTheme, shell, Tray } from 'electron';
 import { join } from 'node:path';
-import { readDaemonInfo } from '../daemon/info.js';
+import { readDaemonInfo, type DaemonInfo } from '../daemon/info.js';
 import { ensureDaemon } from '../mcp/server.js';
 
 const ASSETS = join(app.getAppPath(), 'assets');
@@ -31,7 +31,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     createTray();
     // When started with the computer (Windows passes --hidden), just bring the service up quietly.
-    if (process.argv.includes('--hidden')) await ensureDaemon({ openOnPair: false }).catch(() => {});
+    if (process.argv.includes('--hidden')) await ownDaemon().catch(() => {});
     else await showWindow();
     // Keep the daemon up while the app runs (it can die if the machine sleeps for long, or be stopped by hand).
     setInterval(async () => {
@@ -56,6 +56,8 @@ async function showWindow(): Promise<void> {
     title: 'WhatsApp MCP',
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0c0e' : '#f2f3f5',
     autoHideMenuBar: true,
+    // macOS: no separate title bar; the panel's top bar holds the window buttons and drags the window.
+    ...(isMac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 20, y: 26 } } : {}),
     show: false,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
@@ -83,12 +85,33 @@ async function showWindow(): Promise<void> {
   });
 
   try {
-    const d = await ensureDaemon({ openOnPair: false });
-    await win.loadURL(`http://127.0.0.1:${d.port}/`);
+    const d = await ownDaemon();
+    await win.loadURL(`http://127.0.0.1:${d.port}/${isMac ? '?shell=mac' : ''}`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(errorPage(msg))}`);
   }
+}
+
+/**
+ * The running daemon, started by this app. A daemon started some other way (e.g. by `node dist/index.js`,
+ * or by an older copy of the app in another folder) is restarted from here, so it runs this version's code
+ * and the panel hands agents this app's path. The WhatsApp session is on disk and survives the restart.
+ */
+async function ownDaemon(): Promise<DaemonInfo> {
+  let d = await ensureDaemon({ openOnPair: false });
+  if (!app.isPackaged) return d; // dev: leave whatever daemon is running alone
+  const status = (await fetch(`http://127.0.0.1:${d.port}/api/status`, { headers: { authorization: `Bearer ${d.token}` } })
+    .then((r) => r.json())
+    .catch(() => null)) as { launch?: { command?: string } } | null;
+  if (status?.launch?.command && status.launch.command !== process.execPath) {
+    try {
+      process.kill(d.pid, 'SIGTERM');
+    } catch {}
+    for (let i = 0; i < 50 && (await readDaemonInfo()); i++) await new Promise((r) => setTimeout(r, 200));
+    d = await ensureDaemon({ openOnPair: false });
+  }
+  return d;
 }
 
 function createTray(): void {
